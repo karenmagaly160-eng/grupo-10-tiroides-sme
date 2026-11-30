@@ -7,25 +7,6 @@ author:
   - Mendivíl Palomino Maria Isabel
   - Mendoza Quiroz Kimberly Esther
   - Vicente Luján Edwin Esteban
-lang: es
-format:
-  html:
-    toc: true
-    toc-depth: 2
-    theme: default
-    mainfont: Arial
-    embed-resources: true
-    html-math-method: mathml
-    code-fold: true
-    code-summary: "Ver código en R"
-    code-tools: true
-    fig-width: 8
-    fig-height: 5.2
-execute:
-  echo: true
-  warning: true
-  message: false
-  error: false
 ---
 
 **CURSO:** SISTEMATIZACIÓN DE MÉTODOS ESTADÍSTICOS  
