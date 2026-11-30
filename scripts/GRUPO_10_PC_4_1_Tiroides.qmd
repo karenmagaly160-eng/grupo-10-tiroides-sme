@@ -1,0 +1,459 @@
+---
+title: "GRUPO 10 PC_4_1_Tiroides"
+subtitle: "Métodos de agrupamiento · Jueves · Semana 13"
+author:
+  - Álvarez Muchica Karen Magaly
+  - Leandro Javier Ivonne Julia
+  - Mendivíl Palomino Maria Isabel
+  - Mendoza Quiroz Kimberly Esther
+  - Vicente Luján Edwin Esteban
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    theme: default
+    mainfont: Arial
+    embed-resources: true
+    html-math-method: mathml
+    code-fold: true
+    code-summary: "Ver código en R"
+    code-tools: true
+    fig-width: 8
+    fig-height: 5.2
+execute:
+  echo: true
+  warning: true
+  message: false
+  error: false
+---
+
+**CURSO:** SISTEMATIZACIÓN DE MÉTODOS ESTADÍSTICOS  
+**Docente:** Dr. Castro López, Segundo Vicente
+
+## 1. Objetivo y adaptación del procedimiento
+
+El objetivo es identificar grupos de registros con características similares en la base **tiroides.csv**. Se sigue la secuencia de la clase del 17 de noviembre de 2026: preparación de datos, distancias, agrupamiento jerárquico, elección del número de grupos, k-means y representación mediante componentes principales (PCA).
+
+Este es un análisis exploratorio no supervisado. Los grupos se construyen a partir de las características seleccionadas, sin entrenar un modelo para predecir recurrencia.
+
+La base de esta actividad difiere del ejemplo de hemodiálisis: tiene una variable numérica, `Edad`, y 16 categóricas. Por ese motivo, se adapta su representación antes de aplicar los métodos de la clase. La edad se estandariza y las categorías se convierten en indicadores. **La codificación y la selección de variables son decisiones de esta aplicación a tiroides; no se presentan como instrucciones específicas del docente para esta base.**
+
+## 2. Importación y revisión de la base
+
+El archivo original se conserva en `tiroides`. Los objetos posteriores contienen las transformaciones utilizadas en el análisis.
+
+```{r}
+#| label: preparacion
+library(ggplot2)
+library(knitr)
+library(cluster)
+
+numero <- function(x, digitos = 2) {
+  formatC(x, format = "f", digits = digitos,
+          decimal.mark = ",", big.mark = " ")
+}
+porcentaje <- function(x) paste0(numero(100 * x), " %")
+paleta <- c("1" = "#246D9A", "2" = "#B96019")
+theme_set(theme_minimal(base_size = 12))
+```
+
+```{r}
+#| label: importar-datos
+# Busca el CSV junto al QMD y en las carpetas habituales de datos.
+documento <- knitr::current_input(dir = TRUE)
+if (!length(documento) && interactive() &&
+    requireNamespace("rstudioapi", quietly = TRUE) &&
+    rstudioapi::isAvailable()) {
+  documento <- rstudioapi::getSourceEditorContext()$path
+}
+ubicaciones <- getwd()
+if (length(documento) == 1L && nzchar(documento)) {
+  ubicaciones <- unique(c(dirname(documento), ubicaciones))
+}
+subcarpetas <- c("data", "data_para_estudiantes",
+                "data_para_estudiantes_jueves")
+carpetas <- unique(unlist(lapply(ubicaciones, function(d) {
+  c(d, file.path(d, subcarpetas),
+    file.path(dirname(d), subcarpetas))
+})))
+rutas <- file.path(carpetas, "tiroides.csv")
+disponibles <- rutas[file.exists(rutas)]
+if (!length(disponibles)) {
+  stop("No se encontró tiroides.csv. Coloca el CSV junto a este QMD.")
+}
+tiroides <- read.csv(disponibles[1], fileEncoding = "UTF-8",
+                     na.strings = c("", "NA"),
+                     stringsAsFactors = FALSE, check.names = FALSE)
+esperadas <- c("Edad", "Genero", "Fumador", "Historia_Fumador",
+               "Historia_Radioterapia", "Funcion_Tiroidea",
+               "Examen_Fisico", "Adenopatias", "Patologia",
+               "Focalidad", "Riesgo", "T", "N", "M", "Etapa",
+               "Respuesta", "Recurrencia")
+stopifnot(identical(names(tiroides), esperadas))
+
+revision <- data.frame(
+  Aspecto = c("Registros", "Variables originales", "Variables numéricas",
+              "Variables categóricas", "Valores faltantes",
+              "Filas idénticas adicionales"),
+  Resultado = c(nrow(tiroides), ncol(tiroides),
+                sum(vapply(tiroides, is.numeric, logical(1))),
+                sum(!vapply(tiroides, is.numeric, logical(1))),
+                sum(is.na(tiroides)), sum(duplicated(tiroides)))
+)
+kable(revision, caption = "Revisión inicial de tiroides.csv")
+```
+
+**Interpretación.** La base tiene `r nrow(tiroides)` registros y `r ncol(tiroides)` variables, sin valores faltantes. La edad va de `r min(tiroides$Edad)` a `r max(tiroides$Edad)` años, con media de `r numero(mean(tiroides$Edad))` años.
+
+Hay `r sum(duplicated(tiroides))` filas adicionales que repiten exactamente valores ya presentes. Como el archivo no tiene un identificador individual, no se puede establecer que correspondan a registros repetidos por error. Se conservan todas las filas y se interpreta el tamaño de la base como número de registros.
+
+## 3. Selección y preparación de las variables
+
+### 3.1. Variables utilizadas
+
+Se seleccionan edad, características personales, antecedentes, hallazgos y categorías tumorales registradas. `Respuesta` y `Recurrencia` se reservan como resultados: no se usan para formar los grupos. `Riesgo` y `Etapa` también se reservan para evitar añadir clasificaciones clínicas globales junto con las categorías T, N y M.
+
+```{r}
+#| label: seleccion
+categoricas <- c("Genero", "Fumador", "Historia_Fumador",
+                 "Historia_Radioterapia", "Funcion_Tiroidea",
+                 "Examen_Fisico", "Adenopatias", "Patologia",
+                 "Focalidad", "T", "N", "M")
+variables <- c("Edad", categoricas)
+analisis <- tiroides[, variables, drop = FALSE]
+stopifnot(!anyNA(analisis), is.numeric(analisis$Edad),
+          all(is.finite(analisis$Edad)), sd(analisis$Edad) > 0)
+stopifnot(all(vapply(analisis[categoricas],
+                    function(x) length(unique(x)) > 1, logical(1))))
+
+seleccion <- data.frame(
+  Variable = names(tiroides),
+  Tipo = ifelse(vapply(tiroides, is.numeric, logical(1)),
+                "Numérica", "Categórica"),
+  Uso = ifelse(names(tiroides) %in% variables,
+               "Forma los grupos", "No forma los grupos")
+)
+kable(seleccion, caption = "Selección de las 13 variables originales del análisis")
+```
+
+Se incluyen **13 variables originales**: la edad y 12 categóricas. Ninguna fila se elimina por esta selección. Se añade únicamente un número de fila para reconocer los registros en los cálculos; ese número no entra como variable.
+
+### 3.2. Edad estandarizada e indicadores de categorías
+
+La edad se transforma mediante:
+
+$$
+z_{\text{edad}} = \frac{\text{edad} - \overline{\text{edad}}}{s_{\text{edad}}}.
+$$
+
+La edad estandarizada tiene media cero y desviación estándar uno. En esta base, una desviación estándar equivale a `r numero(sd(tiroides$Edad))` años.
+
+Para una variable categórica se crea una columna por categoría: 1 indica que el registro pertenece a ella y 0 que no pertenece. Por ejemplo, género se representa con dos indicadores. En variables con varias categorías, como patología, asignar códigos 1, 2, 3 y 4 impondría distancias distintas sin justificación. Los indicadores evitan esa puntuación arbitraria.
+
+```{r}
+#| label: ejemplo-indicadores
+ejemplo <- head(tiroides[, c("Edad", "Genero")], 6)
+ejemplo$Genero_Femenino <- as.integer(ejemplo$Genero == "Femenino")
+ejemplo$Genero_Masculino <- as.integer(ejemplo$Genero == "Masculino")
+kable(ejemplo, row.names = FALSE,
+      caption = "Ejemplo de indicadores antes de aplicar su ponderación")
+```
+
+Se dividen todos los indicadores entre √2. Con la codificación completa, una diferencia de categoría cambia dos columnas: después de esta división, esa diferencia aporta 1 a la distancia al cuadrado. Esto impide que el aporte máximo de una variable dependa de cuántas categorías tenga.
+
+```{r}
+#| label: matriz-numerica
+bloques <- lapply(categoricas, function(v) {
+  f <- factor(analisis[[v]], levels = sort(unique(analisis[[v]])))
+  indicadores <- model.matrix(~ f - 1)
+  colnames(indicadores) <- paste(v, levels(f), sep = " = ")
+  indicadores / sqrt(2)
+})
+indicadores <- do.call(cbind, bloques)
+matriz_analisis <- cbind(
+  Edad_z = as.numeric(scale(analisis$Edad)),
+  indicadores
+)
+rownames(matriz_analisis) <- seq_len(nrow(analisis))
+stopifnot(all(is.finite(matriz_analisis)))
+
+data.frame(
+  Registros = nrow(matriz_analisis),
+  Variables_originales = ncol(analisis),
+  Columnas_numericas_resultantes = ncol(matriz_analisis)
+) |> kable(caption = "Dimensiones después de la transformación")
+```
+
+**Interpretación.** Las 13 variables originales se representan mediante **43 columnas numéricas: una de edad y 42 indicadores**. No son 43 mediciones originales diferentes.
+
+No se divide cada indicador por su propia desviación estándar, porque eso daría un peso elevado a las categorías poco frecuentes. La elección de pesos afecta la solución: no garantiza igual influencia global de todas las variables. Además, T y N se representan como categorías distintas, sin modelar su orden o distancia clínica.
+
+Las funciones utilizadas para la transformación se documentan en [`scale()`](https://stat.ethz.ch/R-manual/R-devel/library/base/html/scale.html) y [`model.matrix()`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/model.matrix.html).
+
+## 4. Distancias y elección del número de grupos
+
+### 4.1. Distancia euclidiana
+
+Se calcula la distancia entre cada par de registros sobre la matriz preparada. En esta representación, la distancia al cuadrado equivale a:
+
+$$
+d_{ij}^{2} =
+(z_{\text{edad},i} - z_{\text{edad},j})^{2}
++ \sum_{v=1}^{12} I(x_{iv} \ne x_{jv}).
+$$
+
+El indicador $I$ vale 1 cuando las categorías son distintas y 0 cuando coinciden. Por ejemplo, una diferencia de una desviación estándar en edad aporta 1, igual que una discordancia en una variable categórica. Las diferencias grandes de edad pueden tener un aporte mayor.
+
+```{r}
+#| label: distancias
+distancias <- dist(matriz_analisis, method = "euclidean")
+matriz_distancias <- as.matrix(distancias)
+kable(matriz_distancias[1:5, 1:5], digits = 2,
+      caption = "Distancias entre los primeros cinco registros")
+```
+
+**Lectura del cuadro.** La diagonal es cero porque compara un registro consigo mismo. La tabla es simétrica. Una distancia baja indica mayor similitud bajo esta codificación. Dos filas distintas pueden tener distancia cero si coinciden en todas las variables utilizadas.
+
+### 4.2. Método del codo y revisión de la separación
+
+Se prueba k-means con 1 a 10 grupos. Para cada valor se calcula la **WSS**, suma de cuadrados de las distancias de los registros a sus centros. Una WSS menor indica menor dispersión dentro de los grupos, aunque añadir grupos suele reducirla.
+
+Como la curva puede no mostrar un quiebre único, se añade la **silueta media** como apoyo. La silueta compara la similitud de un registro con su grupo frente al grupo vecino. Valores cercanos a 1 indican mayor separación, cercanos a 0 indican solapamiento y negativos señalan registros más próximos, en promedio, a otro grupo. No se define para un solo grupo, por eso aparece NA en la fila k = 1. Esta revisión complementa el codo de la clase. [Documentación de `silhouette()`](https://stat.ethz.ch/R-manual/R-devel/library/cluster/html/silhouette.html).
+
+```{r}
+#| label: evaluar-k
+modelos <- lapply(1:10, function(k) {
+  set.seed(123)
+  kmeans(matriz_analisis, centers = k, nstart = 25, iter.max = 100)
+})
+wss <- vapply(modelos, function(m) m$tot.withinss, numeric(1))
+siluetas <- c(NA_real_, vapply(modelos[2:10], function(m) {
+  mean(cluster::silhouette(m$cluster, distancias)[, "sil_width"])
+}, numeric(1)))
+evaluacion <- data.frame(k = 1:10, WSS = wss, Silueta_media = siluetas)
+k_elegido <- evaluacion$k[which.max(evaluacion$Silueta_media)]
+kable(evaluacion, digits = c(0, 2, 3),
+      caption = "Comparación del número de grupos")
+```
+
+```{r}
+#| label: grafico-codo
+#| fig-cap: "Curva del codo. La línea discontinua señala el número de grupos seleccionado."
+ggplot(evaluacion, aes(k, WSS)) +
+  geom_line(color = "#246D9A", linewidth = 0.8) +
+  geom_point(color = "#246D9A", size = 2.5) +
+  geom_vline(xintercept = k_elegido, linetype = 2, color = "#B96019") +
+  scale_x_continuous(breaks = 1:10) +
+  labs(x = "Número de grupos (k)", y = "Suma de cuadrados interna (WSS)")
+```
+
+**Decisión.** Se seleccionan **`r k_elegido` grupos**. La mayor caída inicial de WSS ocurre de uno a dos grupos (`r porcentaje((wss[1] - wss[2]) / wss[1])`), mientras que de dos a tres la reducción es de `r porcentaje((wss[2] - wss[3]) / wss[2])`. La silueta media es mayor con dos grupos (`r numero(siluetas[2], 3)`) que con tres (`r numero(siluetas[3], 3)`), y es la mayor entre los valores evaluados.
+
+La separación es limitada: una silueta media de aproximadamente 0,24 está lejos de 1. Por ello, se interpreta como una partición exploratoria de esta representación, sin afirmar que existan dos tipos clínicos naturales. El número de grupos se eligió con tiroides; el ejemplo de la clase utiliza otra base.
+
+## 5. Agrupamiento jerárquico con Ward.D2
+
+Ward.D2 parte de registros individuales y fusiona grupos buscando minimizar el aumento de la variación interna. Se utiliza la distancia euclidiana anterior y se corta el árbol en el mismo número de grupos elegido para facilitar la comparación. [Documentación de `hclust()`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/hclust.html).
+
+```{r}
+#| label: dendrograma
+#| fig-cap: "Árbol jerárquico de Ward.D2 con corte en dos grupos."
+arbol <- hclust(distancias, method = "ward.D2")
+grupo_ward <- cutree(arbol, k = k_elegido)
+plot(arbol, labels = FALSE, hang = -1,
+     main = "Agrupamiento jerárquico de los registros de tiroides",
+     xlab = "Registros ordenados por el árbol",
+     ylab = "Altura de fusión de Ward.D2", sub = "")
+rect.hclust(arbol, k = k_elegido, border = "#246D9A")
+```
+
+**Cómo se lee el gráfico.** Los extremos inferiores representan registros. Las ramas indican las fusiones sucesivas. Una unión baja corresponde a una fusión de menor costo según Ward; una unión alta combina conjuntos más diferentes. El eje horizontal muestra el orden de los registros en el árbol, no un orden temporal.
+
+```{r}
+#| label: tamanos-ward
+tabla_ward <- data.frame(
+  Grupo = names(table(grupo_ward)),
+  Registros = as.integer(table(grupo_ward))
+)
+tabla_ward$Porcentaje <- porcentaje(tabla_ward$Registros / nrow(tiroides))
+kable(tabla_ward, caption = "Tamaños de los grupos jerárquicos")
+```
+
+**Resultado.** El corte jerárquico produce grupos de `r paste(tabla_ward$Registros, collapse = " y ")` registros. El número asignado a cada grupo es una etiqueta y no expresa gravedad.
+
+```{r}
+#| label: mapa-distancias
+#| fig-cap: "Mapa de distancias euclidianas, ordenado según el dendrograma."
+#| fig-height: 6
+orden <- arbol$order
+mapa <- expand.grid(Fila = seq_along(orden), Columna = seq_along(orden))
+mapa$Distancia <- as.vector(matriz_distancias[orden, orden])
+ggplot(mapa, aes(Columna, Fila, fill = Distancia)) +
+  geom_raster() +
+  scale_fill_gradient(low = "#EFF5FA", high = "#174F79", name = "Distancia") +
+  scale_y_reverse() + coord_equal() +
+  labs(x = "Orden de los registros", y = "Orden de los registros") +
+  theme(panel.grid = element_blank())
+```
+
+En el mapa, los tonos claros representan distancias menores y los oscuros distancias mayores. La diagonal clara muestra la comparación de cada registro consigo mismo. Las zonas de color no delimitan categorías clínicas: resumen similitudes bajo la codificación utilizada.
+
+## 6. K-means y perfiles de los grupos
+
+### 6.1. Ajuste del modelo
+
+Se mantiene la semilla 123 y `nstart = 25` del procedimiento de clase. Se prueban 25 conjuntos de centros iniciales y se conserva la solución con menor WSS. `iter.max = 100` establece un límite de iteraciones para dar margen a la convergencia. [Documentación de `kmeans()`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/kmeans.html).
+
+```{r}
+#| label: kmeans
+set.seed(123)
+km_res <- kmeans(matriz_analisis, centers = k_elegido,
+                 nstart = 25, iter.max = 100)
+stopifnot(km_res$ifault == 0)
+grupo <- factor(km_res$cluster)
+sil <- cluster::silhouette(km_res$cluster, distancias)
+
+tabla_kmeans <- data.frame(
+  Grupo = seq_len(k_elegido), Registros = km_res$size,
+  Porcentaje = porcentaje(km_res$size / nrow(tiroides)),
+  WSS = km_res$withinss
+)
+kable(tabla_kmeans, digits = 2,
+      caption = "Tamaños y dispersión interna de los grupos de k-means")
+```
+
+**Interpretación.** K-means forma un grupo de `r km_res$size[1]` registros (`r porcentaje(km_res$size[1] / nrow(tiroides))`) y otro de `r km_res$size[2]` (`r porcentaje(km_res$size[2] / nrow(tiroides))`). La WSS total es `r numero(km_res$tot.withinss)`.
+
+La proporción de suma de cuadrados entre grupos respecto a la total es `r porcentaje(km_res$betweenss / km_res$totss)`. Describe la dispersión asociada a la separación entre centros en esta matriz. **No es exactitud diagnóstica ni probabilidad de recurrencia.**
+
+Hay `r sum(sil[, "sil_width"] < 0)` registros con silueta negativa. Esto indica que algunos registros están más próximos en promedio al otro grupo y refuerza la necesidad de interpretar la partición con cautela.
+
+<details>
+<summary>Salida completa de k-means</summary>
+
+```{r}
+#| label: salida-kmeans
+km_res
+```
+
+</details>
+
+En la salida completa, `Cluster means` contiene los centros de las columnas transformadas. Para recuperar la proporción de una categoría, se multiplica el centro de su indicador por √2. `Clustering vector` indica el grupo de cada fila.
+
+### 6.2. Descripción en las unidades originales
+
+Para interpretar los grupos se presentan edad y proporciones en las variables originales, sin confundir los centros transformados con mediciones clínicas.
+
+```{r}
+#| label: perfiles
+resumen_edad <- do.call(rbind, lapply(levels(grupo), function(g) {
+  edades <- tiroides$Edad[grupo == g]
+  data.frame(Grupo = g, Registros = length(edades), Media = mean(edades),
+             DE = sd(edades), Minimo = min(edades), Maximo = max(edades))
+}))
+rownames(resumen_edad) <- NULL
+kable(resumen_edad, digits = 2,
+      col.names = c("Grupo", "Registros", "Media", "DE", "Mínimo", "Máximo"),
+      caption = "Edad en años según el grupo de k-means")
+
+variables_perfil <- c("Genero", "Focalidad", "Adenopatias", "N", "M")
+categorias_perfil <- c("Femenino", "Multifocal", "No", "N0", "M0")
+etiquetas <- c("Género femenino", "Focalidad multifocal",
+              "Adenopatías: No", "Categoría N0", "Categoría M0")
+tabla_perfil <- data.frame(Caracteristica = etiquetas)
+for (g in levels(grupo)) {
+  tabla_perfil[[paste("Grupo", g)]] <- vapply(seq_along(variables_perfil), function(j) {
+    valores <- tiroides[[variables_perfil[j]]][grupo == g]
+    n <- sum(valores == categorias_perfil[j])
+    paste0(n, " (", porcentaje(n / length(valores)), ")")
+  }, character(1))
+}
+kable(tabla_perfil, caption = "Características seleccionadas: n (% dentro de cada grupo)")
+```
+
+**Grupo 1.** Su edad media es `r numero(resumen_edad$Media[1])` años y abarca de `r resumen_edad$Minimo[1]` a `r resumen_edad$Maximo[1]`. Tiene `r porcentaje(mean(tiroides$Focalidad[grupo == "1"] == "Multifocal"))` de registros multifocales y `r porcentaje(mean(tiroides$N[grupo == "1"] == "N0"))` con categoría N0.
+
+**Grupo 2.** Su edad media es `r numero(resumen_edad$Media[2])` años y abarca de `r resumen_edad$Minimo[2]` a `r resumen_edad$Maximo[2]`. Presenta mayor proporción multifocal (`r porcentaje(mean(tiroides$Focalidad[grupo == "2"] == "Multifocal"))`) y menor proporción N0 (`r porcentaje(mean(tiroides$N[grupo == "2"] == "N0"))`) que el grupo 1.
+
+La diferencia más marcada es la edad, que tiene una influencia importante con la escala elegida. Los intervalos se superponen y los grupos no se definen mediante un punto de corte fijo de edad. Estas diferencias descriptivas no demuestran relaciones causales ni justifican tratamientos diferentes.
+
+### 6.3. Recurrencia como descripción posterior
+
+`Recurrencia` no participó en la construcción de los grupos. Se describe después del ajuste para contextualizar la partición.
+
+```{r}
+#| label: recurrencia-descriptiva
+tabla_rec <- table(Grupo = grupo, Recurrencia = tiroides$Recurrencia)
+tabla_rec_por <- prop.table(tabla_rec, margin = 1)
+kable(tabla_rec, caption = "Recurrencia registrada: frecuencias por grupo")
+kable(100 * tabla_rec_por, digits = 2,
+      caption = "Recurrencia registrada: porcentajes dentro de cada grupo")
+```
+
+La recurrencia “Sí” aparece en `r tabla_rec["1", "Sí"]` de `r sum(tabla_rec["1", ])` registros del grupo 1 (`r porcentaje(tabla_rec_por["1", "Sí"])`) y `r tabla_rec["2", "Sí"]` de `r sum(tabla_rec["2", ])` del grupo 2 (`r porcentaje(tabla_rec_por["2", "Sí"])`).
+
+Son proporciones observadas en esta base, no probabilidades estimadas para nuevos pacientes. El archivo no aporta tiempos de seguimiento, y aquí no se ajustó ni validó un modelo predictivo de recurrencia.
+
+### 6.4. Comparación con Ward.D2
+
+```{r}
+#| label: comparacion-metodos
+comparacion <- table(Ward = grupo_ward, Kmeans = km_res$cluster)
+kable(comparacion, col.names = paste("K-means", seq_len(k_elegido)),
+      caption = "Cruce de las asignaciones de ambos métodos")
+```
+
+La tabla muestra `r comparacion[1, 1]` registros en Ward 1 y k-means 1, y `r comparacion[2, 2]` en Ward 2 y k-means 2. Los otros `r sum(comparacion) - sum(diag(comparacion))` reciben una asignación distinta al emparejar estas etiquetas.
+
+Los métodos no generan exactamente la misma partición: Ward realiza fusiones sucesivas y k-means puede reasignar registros al buscar centros. La coincidencia mayoritaria no valida categorías clínicas ni elimina las limitaciones de la codificación.
+
+## 7. Visualización mediante PCA
+
+PCA permite representar en dos ejes la matriz de 43 columnas transformadas. Se centra esa matriz y no se vuelve a dividir cada columna por su desviación estándar, para conservar los pesos definidos en la preparación. [Documentación de `prcomp()`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/prcomp.html).
+
+```{r}
+#| label: pca
+pca <- prcomp(matriz_analisis, center = TRUE, scale. = FALSE)
+varianza_pca <- pca$sdev^2 / sum(pca$sdev^2)
+tabla_pca <- data.frame(
+  Componente = c("CP1", "CP2", "Acumulado CP1 + CP2"),
+  Porcentaje = porcentaje(c(varianza_pca[1:2], sum(varianza_pca[1:2])))
+)
+kable(tabla_pca, caption = "Variación representada por las dos primeras componentes")
+```
+
+**Interpretación.** CP1 representa `r porcentaje(varianza_pca[1])` y CP2 representa `r porcentaje(varianza_pca[2])`. Juntas resumen el `r porcentaje(sum(varianza_pca[1:2]))` de la variación de la matriz transformada. Es una visualización parcial de los datos.
+
+```{r}
+#| label: grafico-pca
+#| fig-cap: "Registros en el plano de componentes, coloreados según k-means."
+vista <- data.frame(CP1 = pca$x[, 1], CP2 = pca$x[, 2], Grupo = grupo)
+ggplot(vista, aes(CP1, CP2, color = Grupo, shape = Grupo)) +
+  geom_point(size = 2.3, alpha = 0.7) +
+  scale_color_manual(values = paleta) +
+  coord_equal() +
+  labs(x = paste0("CP1 (", numero(100 * varianza_pca[1]), " %)"),
+       y = paste0("CP2 (", numero(100 * varianza_pca[2]), " %)"))
+```
+
+Cada punto representa un registro. El color y la forma indican la asignación de k-means. Algunos puntos pueden superponerse porque hay perfiles idénticos o posiciones cercanas. La cercanía en este plano refleja solo las dos componentes mostradas, y el solapamiento es compatible con la separación limitada observada en la silueta.
+
+**PCA se utilizó para visualizar.** K-means se calculó con toda la matriz preparada y no solamente con CP1 y CP2.
+
+## 8. Conclusiones
+
+La base de tiroides requirió adaptar la preparación porque predominan variables categóricas. Se utilizaron 13 variables originales, representadas mediante edad estandarizada y 42 indicadores ponderados, conservando los 383 registros.
+
+Con esta representación, dos grupos ofrecieron la mayor silueta media entre las soluciones evaluadas y una reducción importante de WSS. K-means agrupó 257 y 126 registros. La edad media fue de `r numero(resumen_edad$Media[1])` y `r numero(resumen_edad$Media[2])` años, respectivamente. El segundo grupo también presentó mayor proporción de focalidad multifocal y de recurrencia registrada, esta última evaluada solo de forma descriptiva después del ajuste.
+
+Ward.D2 produjo grupos de 241 y 142 registros, con algunas diferencias respecto a k-means. La representación por PCA conservó el `r porcentaje(sum(varianza_pca[1:2]))` de la variación en dos ejes.
+
+Los resultados dependen de las variables y los pesos elegidos. La silueta media cercana a 0,24 y la influencia de la edad indican que los grupos deben considerarse exploratorios. No establecen tipos clínicos, causalidad ni pronósticos individuales.
+
+## 9. Fuentes
+
+- Base **tiroides.csv**, proporcionada para la actividad del Grupo 10. Se conserva el archivo original sin modificar sus valores. Su procedencia y seguimiento no están documentados en el CSV.
+- [Clase del 17 de noviembre de 2026](https://upsjb-edu-pe.zoom.us/rec/play/huS0AUrwbv8iIGmCFhrAxIjs6P1L70Wd3oDTLsxtH5311R4TlI1GeS0c82Bh2oUZVayvMBiYMquJjJ3C.n4X7511T9wh9teTp): secuencia de análisis de agrupamiento e interpretación.
+- [Guía de la semana 13: métodos de agrupamiento](https://github.com/KJPaez1/Basic_Stat_Methods/blob/main/scripts/13_ml_pca_kmeans.qmd). Se adapta su procedimiento a la base de tiroides solicitada para esta actividad.
+
