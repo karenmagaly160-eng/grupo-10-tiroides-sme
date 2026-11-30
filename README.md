@@ -22,9 +22,3 @@
 | `data/tiroides.csv` | Base usada por los análisis. |
 | `00_instalar_paquetes.R` | Instalación de los paquetes de R requeridos. |
 | `Grupo_10.Rproj` y `_quarto.yml` | Proyecto y configuración de Quarto. |
-
-## Para abrir y ejecutar
-
-Abre `Grupo_10.Rproj` en RStudio. Si faltan paquetes, ejecuta `00_instalar_paquetes.R` una vez. Para volver a generar los informes, ejecuta `quarto render` desde la carpeta del proyecto.
-
-El segundo trabajo distingue los valores faltantes originales de los que se simulan únicamente para mostrar el procedimiento MICE. Consulta el QMD para ver ese alcance y la interpretación de los resultados.
