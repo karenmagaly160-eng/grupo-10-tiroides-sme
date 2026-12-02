@@ -1,8 +1,6 @@
 ---
 title: "Trabajo individual: riesgo y recurrencia en tiroides"
 author: "Álvarez Muchica Karen Magaly"
-lang: es
-format: html
 ---
 
 **Curso:** Sistematización y métodos estadísticos  
