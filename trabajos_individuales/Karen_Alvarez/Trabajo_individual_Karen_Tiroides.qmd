@@ -1,0 +1,55 @@
+---
+title: "Trabajo individual: riesgo y recurrencia en tiroides"
+author: "Álvarez Muchica Karen Magaly"
+lang: es
+format: html
+---
+
+**Curso:** Sistematización y métodos estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Sección:** Jueves
+
+## Objetivo
+
+Evaluar si existe asociación entre el riesgo clínico y la recurrencia registrada en la base `tiroides.csv`.
+
+## Importación y revisión
+
+```{r}
+base <- read.csv("tiroides.csv", encoding = "UTF-8", check.names = FALSE)
+names(base)[1] <- "Edad"
+datos <- base[complete.cases(base[c("Riesgo", "Recurrencia")]), c("Riesgo", "Recurrencia")]
+knitr::kable(data.frame(Registros = nrow(base), Variables = ncol(base), Analizados = nrow(datos)))
+```
+
+La base conserva sus registros originales. Para el análisis se usan los casos con riesgo y recurrencia registrados.
+
+## Frecuencias
+
+```{r}
+tabla_riesgo <- table(datos$Riesgo)
+tabla_recurrencia <- table(datos$Recurrencia)
+knitr::kable(as.data.frame(tabla_riesgo), caption = "Frecuencia de riesgo")
+knitr::kable(as.data.frame(tabla_recurrencia), caption = "Frecuencia de recurrencia")
+```
+
+## Asociación entre riesgo y recurrencia
+
+```{r}
+tabla <- table(datos$Riesgo, datos$Recurrencia)
+prueba <- chisq.test(tabla, correct = FALSE)
+v_cramer <- sqrt(as.numeric(prueba$statistic) / (sum(tabla) * min(dim(tabla) - 1)))
+resultado <- data.frame(Chi_cuadrado = as.numeric(prueba$statistic), gl = as.numeric(prueba$parameter), valor_p = prueba$p.value, V_de_Cramer = v_cramer)
+knitr::kable(resultado, digits = 3)
+```
+
+### Interpretación
+
+**H0:** riesgo y recurrencia son independientes.  
+**H1:** existe asociación entre ambas variables.
+
+Con α = 0,05, si el valor p es menor que 0,05 se rechaza H0. La V de Cramér resume la intensidad de la asociación. Los resultados describen la base proporcionada y no implican causalidad clínica.
+
+## Conclusión
+
+La prueba chi-cuadrado y la V de Cramér permiten decidir si la recurrencia se distribuye de forma diferente entre las categorías de riesgo.
