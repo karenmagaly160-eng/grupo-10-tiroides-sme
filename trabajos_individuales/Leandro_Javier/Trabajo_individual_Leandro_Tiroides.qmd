@@ -1,0 +1,49 @@
+---
+title: "Trabajo individual: edad y recurrencia en tiroides"
+author: "Leandro Javier Ivonne Julia"
+lang: es
+format: html
+---
+
+**Curso:** Sistematización y métodos estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Sección:** Jueves
+
+## Objetivo
+
+Describir la edad y comparar su distribución según la recurrencia registrada en `tiroides.csv`.
+
+## Importación y revisión
+
+```{r}
+base <- read.csv("tiroides.csv", encoding = "UTF-8", check.names = FALSE)
+names(base)[1] <- "Edad"
+datos <- base[complete.cases(base[c("Edad", "Recurrencia")]), c("Edad", "Recurrencia")]
+knitr::kable(data.frame(Registros = nrow(base), Variables = ncol(base), Analizados = nrow(datos)))
+```
+
+Se conserva la base original y se analizan los registros completos de edad y recurrencia.
+
+## Frecuencias y medidas descriptivas
+
+```{r}
+knitr::kable(as.data.frame(table(datos$Recurrencia)), caption = "Frecuencia de recurrencia")
+resumen <- aggregate(Edad ~ Recurrencia, data = datos, FUN = function(x) c(n = length(x), media = mean(x), mediana = median(x), sd = sd(x)))
+knitr::kable(resumen, digits = 2)
+```
+
+## Comparación de medias
+
+```{r}
+prueba <- t.test(Edad ~ Recurrencia, data = datos)
+resultado <- data.frame(Diferencia = unname(diff(prueba$estimate)), valor_p = prueba$p.value, intervalo_inferior = prueba$conf.int[1], intervalo_superior = prueba$conf.int[2])
+knitr::kable(resultado, digits = 3)
+```
+
+### Interpretación
+
+La prueba t de Welch compara las medias de edad entre quienes presentan y no presentan recurrencia sin asumir varianzas iguales. Con α = 0,05, un valor p menor que 0,05 indica evidencia de diferencia de medias.
+
+## Conclusión
+
+La descripción y la prueba de Welch permiten valorar si la edad promedio difiere según la recurrencia observada. El resultado es descriptivo para la base proporcionada y no demuestra causalidad.
