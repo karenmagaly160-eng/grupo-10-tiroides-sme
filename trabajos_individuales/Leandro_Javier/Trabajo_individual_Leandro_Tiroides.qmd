@@ -1,8 +1,6 @@
 ---
 title: "Trabajo individual: edad y recurrencia en tiroides"
 author: "Leandro Javier Ivonne Julia"
-lang: es
-format: html
 ---
 
 **Curso:** Sistematización y métodos estadísticos  
