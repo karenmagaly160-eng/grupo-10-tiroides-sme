@@ -1,47 +1,191 @@
 ---
 title: "Trabajo individual: edad y recurrencia en tiroides"
 author: "Leandro Javier Ivonne Julia"
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    theme: default
+    mainfont: Arial
+    embed-resources: true
+    code-fold: true
+    code-summary: "Ver código en R"
+execute:
+  echo: true
+  warning: false
+  message: false
+  error: false
 ---
 
 **Curso:** Sistematización y métodos estadísticos  
 **Docente:** Dr. Castro López, Segundo Vicente  
-**Sección:** Jueves
+**Sección:** Jueves  
 
-## Objetivo
+## 1. Pregunta y objetivo
 
-Describir la edad y comparar su distribución según la recurrencia registrada en `tiroides.csv`.
+¿Cómo se distribuye la edad en la base de tiroides y qué diferencia existe entre la edad media de los registros con y sin recurrencia?
 
-## Importación y revisión
+El objetivo es describir la edad y la recurrencia registrada, comparar la distribución de la edad entre ambos grupos y estimar la diferencia de medias mediante una prueba t de Welch.
+
+## 2. Importación y revisión de la base
 
 ```{r}
-base <- read.csv("tiroides.csv", encoding = "UTF-8", check.names = FALSE)
+#| label: preparacion
+numero <- function(x, digitos = 2) {
+  formatC(x, format = "f", digits = digitos, decimal.mark = ",")
+}
+valor_p <- function(x) {
+  if (x < 0.001) "< 0,001" else numero(x, 4)
+}
+```
+
+```{r}
+#| label: importar-datos
+documento <- knitr::current_input(dir = TRUE)
+raices <- getwd()
+if (length(documento) == 1L && !is.na(documento) && nzchar(documento)) {
+  raices <- unique(c(dirname(documento), raices))
+}
+raices <- unique(c(raices, dirname(raices), dirname(dirname(raices))))
+rutas <- unique(c(file.path(raices, "tiroides.csv"),
+                  file.path(raices, "data", "tiroides.csv")))
+disponibles <- rutas[file.exists(rutas)]
+if (!length(disponibles)) {
+  stop("No se encontró tiroides.csv. Conserva el CSV junto al QMD o en la carpeta data.")
+}
+base <- read.csv(disponibles[1], encoding = "UTF-8",
+                 na.strings = c("", "NA"), stringsAsFactors = FALSE,
+                 check.names = FALSE)
+stopifnot(ncol(base) == 17L)
 names(base)[1] <- "Edad"
-datos <- base[complete.cases(base[c("Edad", "Recurrencia")]), c("Edad", "Recurrencia")]
-knitr::kable(data.frame(Registros = nrow(base), Variables = ncol(base), Analizados = nrow(datos)))
+stopifnot(all(c("Edad", "Recurrencia") %in% names(base)),
+          is.numeric(base$Edad), !anyNA(base[c("Edad", "Recurrencia")]))
+nivel_si <- unique(base$Recurrencia[startsWith(base$Recurrencia, "S")])
+stopifnot(length(nivel_si) == 1L,
+          all(base$Recurrencia %in% c("No", nivel_si)))
+datos <- data.frame(
+  edad = base$Edad,
+  recurrencia = factor(ifelse(base$Recurrencia == nivel_si, "Sí", "No"),
+                       levels = c("No", "Sí"))
+)
+knitr::kable(data.frame(
+  Revision = c("Registros", "Variables", "Edad faltante",
+               "Recurrencia faltante", "Registros analizados"),
+  Cantidad = c(nrow(base), ncol(base), sum(is.na(base$Edad)),
+               sum(is.na(base$Recurrencia)), nrow(datos))),
+  caption = "Cuadro 1. Revisión de la base de tiroides")
 ```
 
-Se conserva la base original y se analizan los registros completos de edad y recurrencia.
+La base contiene **`r nrow(base)` registros y `r ncol(base)` variables**. La edad y la recurrencia están disponibles en todos los registros, por lo que el análisis utiliza la base completa. El archivo original se conserva sin modificaciones.
 
-## Frecuencias y medidas descriptivas
+## 3. Frecuencia de recurrencia
 
 ```{r}
-knitr::kable(as.data.frame(table(datos$Recurrencia)), caption = "Frecuencia de recurrencia")
-resumen <- aggregate(Edad ~ Recurrencia, data = datos, FUN = function(x) c(n = length(x), media = mean(x), mediana = median(x), sd = sd(x)))
-knitr::kable(resumen, digits = 2)
+#| label: frecuencia-recurrencia
+frecuencias <- as.data.frame(table(datos$recurrencia))
+names(frecuencias) <- c("Recurrencia", "Registros")
+frecuencias$Porcentaje <- 100 * frecuencias$Registros / nrow(datos)
+knitr::kable(frecuencias, digits = 2, row.names = FALSE,
+             caption = "Cuadro 2. Distribución de la recurrencia registrada")
+n_no <- frecuencias$Registros[frecuencias$Recurrencia == "No"]
+n_si <- frecuencias$Registros[frecuencias$Recurrencia == "Sí"]
 ```
 
-## Comparación de medias
+La recurrencia aparece en **`r n_si` registros**, que representan el **`r numero(100 * n_si / nrow(datos))` %** de la base. Los otros `r n_no` registros tienen recurrencia No.
 
 ```{r}
-prueba <- t.test(Edad ~ Recurrencia, data = datos)
-resultado <- data.frame(Diferencia = unname(diff(prueba$estimate)), valor_p = prueba$p.value, intervalo_inferior = prueba$conf.int[1], intervalo_superior = prueba$conf.int[2])
-knitr::kable(resultado, digits = 3)
+#| label: grafico-recurrencia
+#| fig-cap: "Figura 1. Distribución de la recurrencia registrada."
+colores <- c("#246D9A", "#B96019")
+alturas <- table(datos$recurrencia)
+barplot(alturas, col = colores, border = NA,
+        xlab = "Recurrencia", ylab = "Número de registros")
+text(seq_along(alturas), alturas, labels = alturas, pos = 3)
 ```
 
-### Interpretación
+## 4. Descripción de la edad
 
-La prueba t de Welch compara las medias de edad entre quienes presentan y no presentan recurrencia sin asumir varianzas iguales. Con α = 0,05, un valor p menor que 0,05 indica evidencia de diferencia de medias.
+```{r}
+#| label: resumen-edad
+resumen_edad <- function(x) {
+  data.frame(N = length(x), Media = mean(x), DE = sd(x),
+             Mediana = median(x), Q1 = unname(quantile(x, 0.25)),
+             Q3 = unname(quantile(x, 0.75)), Minimo = min(x),
+             Maximo = max(x))
+}
+edad_no <- datos$edad[datos$recurrencia == "No"]
+edad_si <- datos$edad[datos$recurrencia == "Sí"]
+tabla_edad <- rbind(
+  cbind(Grupo = "Total", resumen_edad(datos$edad)),
+  cbind(Grupo = "Recurrencia No", resumen_edad(edad_no)),
+  cbind(Grupo = "Recurrencia Sí", resumen_edad(edad_si))
+)
+knitr::kable(tabla_edad, digits = 2, row.names = FALSE,
+             caption = "Cuadro 3. Edad en años según recurrencia")
+```
 
-## Conclusión
+La edad media es **`r numero(mean(edad_si))` años** en los registros con recurrencia y **`r numero(mean(edad_no))` años** en los registros sin recurrencia. Las medianas son `r numero(median(edad_si))` y `r numero(median(edad_no))` años, respectivamente.
 
-La descripción y la prueba de Welch permiten valorar si la edad promedio difiere según la recurrencia observada. El resultado es descriptivo para la base proporcionada y no demuestra causalidad.
+```{r}
+#| label: histograma-edad
+#| fig-cap: "Figura 2. Distribución de la edad en los 383 registros."
+hist(datos$edad, breaks = seq(10, 90, by = 5),
+     col = "#7CA6BD", border = "white",
+     xlab = "Edad (años)", ylab = "Número de registros", main = "")
+abline(v = median(datos$edad), col = "#A44A3F", lty = 2, lwd = 2)
+```
+
+La línea discontinua representa la mediana. El histograma permite observar la concentración y amplitud de las edades registradas.
+
+```{r}
+#| label: cajas-edad
+#| fig-cap: "Figura 3. Edad según recurrencia registrada."
+boxplot(edad ~ recurrencia, data = datos, col = colores,
+        xlab = "Recurrencia", ylab = "Edad (años)", outline = TRUE)
+stripchart(edad ~ recurrencia, data = datos, vertical = TRUE,
+           method = "jitter", pch = 16, cex = 0.45,
+           col = grDevices::adjustcolor("black", alpha.f = 0.30), add = TRUE)
+```
+
+La línea central de cada caja es la mediana y la caja contiene el 50 % central de las edades. Los puntos representan los registros individuales. Se observa solapamiento entre grupos, aunque la distribución con recurrencia se desplaza hacia edades mayores.
+
+## 5. Comparación de medias
+
+La hipótesis nula establece que la edad media es igual en los registros con y sin recurrencia. La hipótesis alternativa plantea que las medias son diferentes. Se utiliza una prueba t de Welch bilateral con nivel de significación de 0,05, que permite estimar varianzas distintas en ambos grupos.
+
+```{r}
+#| label: prueba-welch
+welch <- t.test(edad_si, edad_no, alternative = "two.sided",
+                var.equal = FALSE, conf.level = 0.95)
+diferencia <- mean(edad_si) - mean(edad_no)
+resultado <- data.frame(
+  Comparacion = "Recurrencia Sí menos No",
+  Diferencia_media = diferencia,
+  IC95_inferior = welch$conf.int[1],
+  IC95_superior = welch$conf.int[2],
+  t = unname(welch$statistic),
+  gl = unname(welch$parameter),
+  Valor_p = valor_p(welch$p.value),
+  Decision = if (welch$p.value < 0.05) "Rechazar H0" else "No rechazar H0"
+)
+knitr::kable(resultado, digits = 3, row.names = FALSE,
+             col.names = c("Comparación", "Diferencia (años)",
+                           "IC 95 % inferior", "IC 95 % superior",
+                           "t", "gl", "Valor p", "Decisión"),
+             caption = "Cuadro 4. Comparación de edad mediante t de Welch")
+```
+
+La diferencia estimada es de **`r numero(diferencia)` años**, con un intervalo de confianza del 95 % entre `r numero(welch$conf.int[1])` y `r numero(welch$conf.int[2])` años. El valor p es `r valor_p(welch$p.value)`. Con el criterio de 0,05, se rechaza la hipótesis de igualdad de medias.
+
+## 6. Conclusiones
+
+1. La recurrencia está registrada en `r n_si` de los `r nrow(datos)` registros, equivalente al `r numero(100 * n_si / nrow(datos))` %.
+2. La edad media fue mayor en los registros con recurrencia, `r numero(mean(edad_si))` frente a `r numero(mean(edad_no))` años.
+3. La diferencia media fue de `r numero(diferencia)` años y la prueba t de Welch obtuvo un valor p `r valor_p(welch$p.value)`.
+4. El análisis identifica una asociación entre mayor edad y recurrencia registrada dentro de esta base. No establece causalidad ni sustituye una evaluación clínica.
+
+## 7. Fuentes
+
+- Base `tiroides.csv`, proporcionada al Grupo 10 en el curso.
+- Documentación de R para `stats::t.test`, disponible con `?t.test`.
