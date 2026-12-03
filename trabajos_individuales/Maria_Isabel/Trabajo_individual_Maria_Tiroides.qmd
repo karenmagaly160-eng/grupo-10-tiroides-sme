@@ -1,0 +1,40 @@
+---
+title: "Trabajo individual: riesgo y recurrencia en tiroides"
+author: "Mendivíl Palomino Maria Isabel"
+lang: es
+format:
+  html:
+    toc: true
+    embed-resources: true
+---
+
+**Curso:** Sistematización de Métodos Estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Grupo:** 10 · Jueves
+
+## Objetivo
+
+Evaluar la relación entre el nivel de riesgo clínico y la recurrencia registrada en la base `tiroides.csv`.
+
+## Preparación y tabla de contingencia
+
+```{r}
+base <- read.csv("../../data/tiroides.csv", check.names = FALSE, stringsAsFactors = FALSE)
+base$Riesgo <- factor(base$Riesgo)
+base$Recurrencia <- factor(base$Recurrencia)
+tabla <- table(base$Riesgo, base$Recurrencia)
+knitr::kable(tabla, caption = "Riesgo clínico por recurrencia")
+```
+
+## Prueba chi-cuadrado
+
+```{r}
+prueba <- chisq.test(tabla, correct = FALSE)
+knitr::kable(data.frame(chi_cuadrado = unname(prueba$statistic), gl = unname(prueba$parameter), valor_p = prueba$p.value), digits = 4)
+```
+
+La hipótesis nula plantea independencia entre riesgo y recurrencia. Con α = 0,05, un valor p menor que 0,05 indica evidencia de asociación estadística. El resultado es académico y no demuestra causalidad clínica.
+
+## Conclusión
+
+Se documenta un análisis reproducible usando la base original sin modificar.
