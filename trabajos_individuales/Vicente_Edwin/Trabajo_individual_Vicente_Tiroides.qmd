@@ -1,0 +1,203 @@
+---
+title: "Trabajo individual: riesgo y recurrencia en tiroides"
+author: "Vicente Luján Edwin Esteban"
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    theme: default
+    mainfont: Arial
+    embed-resources: true
+    code-fold: true
+    code-summary: "Ver código en R"
+execute:
+  echo: true
+  warning: false
+  message: false
+  error: false
+---
+
+**Curso:** Sistematización y métodos estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Sección:** Jueves  
+
+## 1. Pregunta y objetivo
+
+¿Existe asociación entre la categoría de riesgo clínico y la recurrencia registrada en la base de tiroides?
+
+El objetivo es describir ambas variables, comparar el porcentaje de recurrencia entre los niveles de riesgo y evaluar su asociación mediante una prueba chi-cuadrado de independencia. La intensidad de la asociación se resume con la V de Cramér.
+
+## 2. Importación y revisión de la base
+
+```{r}
+#| label: preparacion
+numero <- function(x, digitos = 2) {
+  formatC(x, format = "f", digits = digitos, decimal.mark = ",")
+}
+valor_p <- function(x) {
+  if (x < 0.001) "< 0,001" else numero(x, 4)
+}
+```
+
+```{r}
+#| label: importar-datos
+documento <- knitr::current_input(dir = TRUE)
+raices <- getwd()
+if (length(documento) == 1L && !is.na(documento) && nzchar(documento)) {
+  raices <- unique(c(dirname(documento), raices))
+}
+raices <- unique(c(raices, dirname(raices), dirname(dirname(raices))))
+rutas <- unique(c(file.path(raices, "tiroides.csv"),
+                  file.path(raices, "data", "tiroides.csv")))
+disponibles <- rutas[file.exists(rutas)]
+if (!length(disponibles)) {
+  stop("No se encontró tiroides.csv. Conserva el CSV junto al QMD o en la carpeta data.")
+}
+base <- read.csv(disponibles[1], encoding = "UTF-8",
+                 na.strings = c("", "NA"), stringsAsFactors = FALSE,
+                 check.names = FALSE)
+stopifnot(ncol(base) == 17L)
+names(base)[1] <- "Edad"
+stopifnot(all(c("Riesgo", "Recurrencia") %in% names(base)),
+          !anyNA(base[c("Riesgo", "Recurrencia")]))
+nivel_si <- unique(base$Recurrencia[startsWith(base$Recurrencia, "S")])
+stopifnot(length(nivel_si) == 1L,
+          all(base$Recurrencia %in% c("No", nivel_si)))
+datos <- data.frame(
+  riesgo = factor(base$Riesgo,
+                  levels = c("Bajo", "Intermedio", "Alto")),
+  recurrencia = factor(ifelse(base$Recurrencia == nivel_si, "Sí", "No"),
+                       levels = c("No", "Sí"))
+)
+stopifnot(!anyNA(datos))
+knitr::kable(data.frame(
+  Revision = c("Registros", "Variables", "Riesgo faltante",
+               "Recurrencia faltante", "Registros analizados"),
+  Cantidad = c(nrow(base), ncol(base), sum(is.na(base$Riesgo)),
+               sum(is.na(base$Recurrencia)), nrow(datos))),
+  caption = "Cuadro 1. Revisión de la base de tiroides")
+```
+
+La base contiene **`r nrow(base)` registros y `r ncol(base)` variables**. Las variables de riesgo y recurrencia están completas, por lo que se utilizan todos los registros. El archivo original se conserva sin modificaciones.
+
+## 3. Frecuencias de las variables
+
+```{r}
+#| label: frecuencia-riesgo
+frecuencia_riesgo <- as.data.frame(table(datos$riesgo))
+names(frecuencia_riesgo) <- c("Riesgo", "Registros")
+frecuencia_riesgo$Porcentaje <- 100 * frecuencia_riesgo$Registros / nrow(datos)
+knitr::kable(frecuencia_riesgo, digits = 2, row.names = FALSE,
+             caption = "Cuadro 2. Distribución de las categorías de riesgo")
+```
+
+La categoría más frecuente es **riesgo `r as.character(frecuencia_riesgo$Riesgo[which.max(frecuencia_riesgo$Registros)])`**, con `r max(frecuencia_riesgo$Registros)` registros (`r numero(max(frecuencia_riesgo$Porcentaje))` %).
+
+```{r}
+#| label: frecuencia-recurrencia
+frecuencia_recurrencia <- as.data.frame(table(datos$recurrencia))
+names(frecuencia_recurrencia) <- c("Recurrencia", "Registros")
+frecuencia_recurrencia$Porcentaje <- 100 * frecuencia_recurrencia$Registros / nrow(datos)
+knitr::kable(frecuencia_recurrencia, digits = 2, row.names = FALSE,
+             caption = "Cuadro 3. Distribución de la recurrencia registrada")
+n_si <- frecuencia_recurrencia$Registros[frecuencia_recurrencia$Recurrencia == "Sí"]
+```
+
+La recurrencia se presenta en **`r n_si` registros**, equivalente al **`r numero(100 * n_si / nrow(datos))` %** de la base.
+
+## 4. Riesgo y recurrencia
+
+```{r}
+#| label: tabla-cruzada
+tabla <- table(datos$riesgo, datos$recurrencia)
+porcentajes <- 100 * prop.table(tabla, margin = 1)
+tabla_presentacion <- data.frame(
+  Riesgo = rownames(tabla),
+  No = tabla[, "No"],
+  Si = tabla[, "Sí"],
+  Porcentaje_no = porcentajes[, "No"],
+  Porcentaje_si = porcentajes[, "Sí"],
+  Total = rowSums(tabla),
+  check.names = FALSE
+)
+knitr::kable(tabla_presentacion, digits = 2, row.names = FALSE,
+             col.names = c("Riesgo", "No (n)", "Sí (n)",
+                           "No (%)", "Sí (%)", "Total"),
+             caption = "Cuadro 4. Recurrencia según categoría de riesgo")
+```
+
+La recurrencia representa el **`r numero(porcentajes["Bajo", "Sí"])` %** del riesgo bajo, el **`r numero(porcentajes["Intermedio", "Sí"])` %** del riesgo intermedio y el **`r numero(porcentajes["Alto", "Sí"])` %** del riesgo alto. Estos porcentajes describen la base y permiten comparar categorías con diferentes cantidades de registros.
+
+```{r}
+#| label: grafico-porcentajes
+#| fig-cap: "Figura 1. Porcentaje de recurrencia dentro de cada categoría de riesgo."
+colores <- c("#246D9A", "#B96019")
+barplot(t(porcentajes), beside = FALSE, ylim = c(0, 100),
+        col = colores, border = NA,
+        xlab = "Categoría de riesgo", ylab = "Porcentaje de registros",
+        legend.text = c("No", "Sí"),
+        args.legend = list(x = "topright", bty = "n"))
+```
+
+Cada barra representa el 100 % de una categoría de riesgo. El segmento naranja corresponde a los registros con recurrencia.
+
+## 5. Prueba chi-cuadrado de independencia
+
+Las hipótesis son:
+
+- **H0:** la categoría de riesgo y la recurrencia son independientes.
+- **H1:** existe asociación entre la categoría de riesgo y la recurrencia.
+
+Se utiliza un nivel de significación de 0,05. Antes de interpretar la prueba se revisan las frecuencias esperadas.
+
+```{r}
+#| label: chi-cuadrado
+prueba <- chisq.test(tabla, correct = FALSE)
+esperadas <- prueba$expected
+knitr::kable(esperadas, digits = 2,
+             caption = "Cuadro 5. Frecuencias esperadas para la prueba chi-cuadrado")
+```
+
+La frecuencia esperada mínima es `r numero(min(esperadas))`. Como todas las frecuencias esperadas son mayores que 5, la aproximación chi-cuadrado es adecuada para esta tabla.
+
+```{r}
+#| label: resultado-prueba
+v_cramer <- sqrt(unname(prueba$statistic) /
+                   (sum(tabla) * min(nrow(tabla) - 1, ncol(tabla) - 1)))
+resultado <- data.frame(
+  Chi_cuadrado = unname(prueba$statistic),
+  Grados_libertad = unname(prueba$parameter),
+  Valor_p = valor_p(prueba$p.value),
+  V_de_Cramer = v_cramer,
+  Decision = if (prueba$p.value < 0.05) "Rechazar H0" else "No rechazar H0"
+)
+knitr::kable(resultado, digits = 3, row.names = FALSE,
+             col.names = c("Chi-cuadrado", "gl", "Valor p",
+                           "V de Cramér", "Decisión"),
+             caption = "Cuadro 6. Asociación entre riesgo y recurrencia")
+```
+
+El estadístico chi-cuadrado es **`r numero(unname(prueba$statistic))`**, con `r unname(prueba$parameter)` grados de libertad y un valor p `r valor_p(prueba$p.value)`. Se rechaza la hipótesis de independencia. La V de Cramér es **`r numero(v_cramer, 3)`**, lo que indica una asociación de magnitud alta en esta base.
+
+```{r}
+#| label: residuos-estandarizados
+knitr::kable(prueba$stdres, digits = 2,
+             caption = "Cuadro 7. Residuos estandarizados de la prueba")
+```
+
+Los residuos positivos indican combinaciones observadas con mayor frecuencia que la esperada bajo independencia y los negativos indican una frecuencia menor. Destacan la combinación de riesgo alto con recurrencia y la de riesgo bajo sin recurrencia.
+
+## 6. Conclusiones
+
+1. En la base se analizaron `r nrow(datos)` registros completos para riesgo y recurrencia.
+2. La recurrencia fue de `r numero(porcentajes["Bajo", "Sí"])` % en riesgo bajo, `r numero(porcentajes["Intermedio", "Sí"])` % en riesgo intermedio y `r numero(porcentajes["Alto", "Sí"])` % en riesgo alto.
+3. La prueba chi-cuadrado obtuvo un valor p `r valor_p(prueba$p.value)`, por lo que se encontró asociación entre la categoría de riesgo y la recurrencia registrada.
+4. La V de Cramér fue `r numero(v_cramer, 3)`, compatible con una asociación alta. El resultado describe la base proporcionada y no demuestra causalidad ni reemplaza una evaluación clínica.
+
+## 7. Fuentes
+
+- Base `tiroides.csv`, proporcionada al Grupo 10 en el curso.
+- Documentación de R para `stats::chisq.test`, disponible con `?chisq.test`.
+
+
