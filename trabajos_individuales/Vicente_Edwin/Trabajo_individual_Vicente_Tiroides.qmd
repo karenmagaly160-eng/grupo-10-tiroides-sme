@@ -1,21 +1,6 @@
 ---
 title: "Trabajo individual: riesgo y recurrencia en tiroides"
 author: "Vicente Luján Edwin Esteban"
-lang: es
-format:
-  html:
-    toc: true
-    toc-depth: 2
-    theme: default
-    mainfont: Arial
-    embed-resources: true
-    code-fold: true
-    code-summary: "Ver código en R"
-execute:
-  echo: true
-  warning: false
-  message: false
-  error: false
 ---
 
 **Curso:** Sistematización y métodos estadísticos  
